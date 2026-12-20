@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#060a14">
+  <meta name="color-scheme" content="dark">
+  <title>WiFi Guard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236d8dff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.2-3.6"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>WiFi Guard</h1>
+          <p>See who's on your network and cut off anyone you don't trust.</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <label class="auto-refresh">
+          <input type="checkbox" id="auto-refresh" aria-label="Auto-refresh" checked>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span class="auto-refresh-label">Auto-refresh</span>
+        </label>
+        <button id="activity-btn" class="icon-btn topbar-icon" type="button" aria-label="Recent activity" title="Recent activity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 20a2 2 0 01-3.4 0"/></svg>
+          <span id="activity-badge" class="count-badge hidden">0</span>
+        </button>
+        <button id="schedules-btn" class="icon-btn topbar-icon" type="button" aria-label="Blocking schedules" title="Blocking schedules">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button id="settings-btn" class="icon-btn topbar-icon" type="button" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1.03 1.56V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.11-1.56 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00.34-1.87 1.7 1.7 0 00-1.56-1.03H3a2 2 0 110-4h.09a1.7 1.7 0 001.56-1.11 1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 001.87.34H9a1.7 1.7 0 001.03-1.56V3a2 2 0 114 0v.09a1.7 1.7 0 001.03 1.56 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 00-.34 1.87V9a1.7 1.7 0 001.56 1.03H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.56 1.03z"/></svg>
+        </button>
+        <button id="router-btn" class="btn btn-ghost router-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01"/><path d="M12 10V7.5"/><path d="M8.6 5a5 5 0 016.8 0"/></svg>
+          <span id="router-btn-label">Router</span>
+        </button>
+        <button id="scan-btn" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+          <span>Scan network</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div id="root-warning" class="banner hidden">
+      Running without root, so blocking is unavailable. Restart with
+      <code>sudo ./run.sh</code> to enable it.
+    </div>
+
+    <section class="stats-grid" aria-label="Network summary">
+      <article class="stat-card stat-blue">
+        <div class="stat-head">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+          </span>
+          <span class="stat-label">Devices</span>
+        </div>
+        <div class="stat-value" id="net-devices">0</div>
+        <div class="stat-sub">on this network</div>
+      </article>
+
+      <article class="stat-card stat-red">
+        <div class="stat-head">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>
+          </span>
+          <span class="stat-label">Blocked</span>
+        </div>
+        <div class="stat-value" id="net-blocked">0</div>
+        <div class="stat-sub">cut off from the gateway</div>
+      </article>
+
+      <article class="stat-card stat-cyan">
+        <div class="stat-head">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0114.08 0"/><path d="M1.42 9a16 16 0 0121.16 0"/><path d="M8.53 16.11a6 6 0 016.95 0"/><path d="M12 20h.01"/></svg>
+          </span>
+          <span class="stat-label">Network</span>
+        </div>
+        <div class="stat-value net-value mono" id="net-cidr">&mdash;</div>
+        <div class="stat-sub">interface <span id="net-iface" class="mono">&mdash;</span></div>
+      </article>
+
+      <article class="stat-card stat-amber">
+        <div class="stat-head">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01"/><path d="M12 10V7.5"/><path d="M8.6 5a5 5 0 016.8 0"/></svg>
+          </span>
+          <span class="stat-label">Gateway</span>
+        </div>
+        <div class="stat-value net-value mono" id="net-gateway">&mdash;</div>
+        <div class="stat-sub">network router</div>
+      </article>
+
+      <article class="stat-card stat-violet">
+        <div class="stat-head">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg>
+          </span>
+          <span class="stat-label">This device</span>
+        </div>
+        <div class="stat-value net-value mono" id="net-self">&mdash;</div>
+        <div class="stat-sub">you are here</div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2>Connected devices <span class="count" id="device-count">0</span></h2>
+          <span class="scan-meta" id="scan-meta"></span>
+        </div>
+        <div class="panel-actions">
+          <button id="unblock-all-btn" class="btn btn-sm btn-unblock" disabled>Unblock all</button>
+          <button id="block-all-btn" class="btn btn-sm btn-block" disabled>Block all</button>
+        </div>
+      </div>
+
+      <div class="panel-toolbar">
+        <label class="search-field">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.2-3.2"/></svg>
+          <input id="device-search" type="search" placeholder="Search name, IP, MAC or vendor&hellip;" autocomplete="off" spellcheck="false" aria-label="Search devices">
+        </label>
+        <div class="filter-chips" id="device-filters" role="group" aria-label="Filter devices">
+          <button type="button" class="chip active" data-filter="all">All</button>
+          <button type="button" class="chip" data-filter="online">Online</button>
+          <button type="button" class="chip" data-filter="idle">Idle</button>
+          <button type="button" class="chip" data-filter="blocked">Blocked</button>
+          <button type="button" class="chip" data-filter="trusted">Trusted</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>IP address</th>
+              <th>MAC address</th>
+              <th class="col-vendor">Vendor</th>
+              <th class="col-traffic">Traffic</th>
+              <th>Status</th>
+              <th class="th-action">Action</th>
+            </tr>
+          </thead>
+          <tbody id="device-rows"></tbody>
+        </table>
+        <div id="empty-state" class="empty hidden">No devices found.</div>
+        <div id="loading" class="loading-state">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Scanning your network&hellip;</span>
+        </div>
+      </div>
+
+      <p id="router-hint" class="table-hint">
+        Sleeping phones and IoT devices don't always answer scans.
+        <button type="button" id="router-hint-btn">Connect your TP-Link router</button>
+        to include them.
+      </p>
+    </section>
+
+    <footer>
+      <span class="footer-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.2-3.6"/></svg>
+        Use only on networks you own or are authorized to administer.
+      </span>
+      <span class="footer-badge footer-muted">
+        ARP blocks stop when the app stops; router blacklist blocks persist on the router.
+      </span>
+    </footer>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h3 id="modal-title">Block this device?</h3>
+      <p id="modal-text"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-ghost">Cancel</button>
+        <button id="modal-confirm" class="btn btn-danger">Block device</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <div id="router-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="router-title">
+    <div class="modal-card">
+      <h3 id="router-title">Connect your router</h3>
+      <p>WiFi Guard can read friendly device names and sleeping devices from your TP-Link
+        router's client list. Credentials stay in memory and are never saved.</p>
+      <div id="router-form">
+        <label class="form-field">Router address
+          <input id="router-host" type="text" placeholder="192.168.1.1" autocomplete="off">
+        </label>
+        <label class="form-field">Username
+          <input id="router-user" type="text" value="admin" autocomplete="username">
+        </label>
+        <label class="form-field">Admin password
+          <input id="router-pass" type="password" placeholder="Router admin password" autocomplete="current-password">
+        </label>
+        <div id="router-error" class="form-error hidden"></div>
+      </div>
+      <div id="router-connected" class="hidden">
+        <p id="router-connected-text"></p>
+      </div>
+      <div class="modal-actions">
+        <button id="router-disconnect" class="btn btn-danger hidden">Disconnect</button>
+        <button id="router-cancel" class="btn btn-ghost">Cancel</button>
+        <button id="router-submit" class="btn btn-primary">Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="rename-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+    <div class="modal-card">
+      <h3 id="rename-title">Name this device</h3>
+      <p>Give it a name you'll recognize. Custom names are stored locally and matched by
+        MAC address.</p>
+      <label class="form-field">Device name
+        <input id="rename-input" type="text" maxlength="64" placeholder="e.g. Living room TV">
+      </label>
+      <div class="modal-actions">
+        <button id="rename-cancel" class="btn btn-ghost">Cancel</button>
+        <button id="rename-save" class="btn btn-primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="bulk-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bulk-title">
+    <div class="modal-card">
+      <h3 id="bulk-title">Block all devices?</h3>
+      <p id="bulk-text"></p>
+      <div class="modal-actions">
+        <button id="bulk-cancel" class="btn btn-ghost">Cancel</button>
+        <button id="bulk-confirm" class="btn btn-danger">Block all</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="activity-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="activity-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="activity-title">Recent activity</h3>
+          <p class="modal-sub">New devices, blocks, schedules and security alerts.</p>
+        </div>
+        <button id="activity-close" class="icon-btn modal-x" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div id="activity-list" class="activity-list"></div>
+      <p id="activity-empty" class="modal-empty hidden">Nothing yet. Events will appear here as devices come and go.</p>
+    </div>
+  </div>
+
+  <div id="schedules-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="schedules-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="schedules-title">Blocking schedules</h3>
+          <p class="modal-sub">Block a device automatically during set hours, like bedtime.</p>
+        </div>
+        <button id="schedules-close" class="icon-btn modal-x" type="button" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="schedule-form">
+        <label class="form-field">Device
+          <select id="schedule-device"></select>
+        </label>
+        <label class="form-field">Label <span class="field-hint">optional</span>
+          <input id="schedule-label" type="text" maxlength="64" placeholder="e.g. Kids' iPad bedtime">
+        </label>
+        <div class="form-row">
+          <label class="form-field">Start
+            <input id="schedule-start" type="time" value="21:00">
+          </label>
+          <label class="form-field">End
+            <input id="schedule-end" type="time" value="07:00">
+          </label>
+        </div>
+        <div class="form-field">Repeat
+          <div class="day-picker" id="schedule-days">
+            <label><input type="checkbox" value="1" checked><span>Mon</span></label>
+            <label><input type="checkbox" value="2" checked><span>Tue</span></label>
+            <label><input type="checkbox" value="4" checked><span>Wed</span></label>
+            <label><input type="checkbox" value="8" checked><span>Thu</span></label>
+            <label><input type="checkbox" value="16" checked><span>Fri</span></label>
+            <label><input type="checkbox" value="32"><span>Sat</span></label>
+            <label><input type="checkbox" value="64"><span>Sun</span></label>
+          </div>
+        </div>
+        <div id="schedule-error" class="form-error hidden"></div>
+        <button id="schedule-add" class="btn btn-primary" type="button">Add schedule</button>
+        <p class="schedule-note">Schedules need WiFi Guard to stay open and run with root.</p>
+      </div>
+
+      <div id="schedule-list" class="schedule-list"></div>
+      <p id="schedule-empty" class="modal-empty">No schedules yet.</p>
+    </div>
+  </div>
+
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="settings-title">Settings</h3>
+          <p class="modal-sub">Alerts, guarding, enforcement and security checks.</p>
+        </div>
+        <button id="settings-close" class="icon-btn modal-x" type="button" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="settings-group">
+        <label class="toggle-row">
+          <span>
+            <strong>Alerts</strong>
+            <small>Show a macOS notification when a new device joins, gets blocked, or raises a security alert.</small>
+          </span>
+          <input id="setting-alerts" type="checkbox">
+        </label>
+        <label class="toggle-row">
+          <span>
+            <strong>Auto-guard</strong>
+            <small>Block every new, untrusted device automatically. Devices already on the network are trusted when you turn this on.</small>
+          </span>
+          <input id="setting-autoguard" type="checkbox">
+        </label>
+        <label class="toggle-row">
+          <span>
+            <strong>Traffic monitor</strong>
+            <small>Opt-in packet counting shows per-device upload and download rates. Uses extra CPU while running.</small>
+          </span>
+          <input id="setting-traffic" type="checkbox">
+        </label>
+        <label class="form-field">Blocking method
+          <select id="setting-enforcement">
+            <option value="arp">ARP interception — temporary, stops with the app</option>
+            <option value="router">Router blacklist — persists on the router</option>
+          </select>
+        </label>
+        <p class="field-note" id="enforcement-note">Router mode needs a connected TP-Link router with Access Control support and the blacklist mode selected in its web UI.</p>
+        <div id="settings-error" class="form-error hidden"></div>
+        <div class="modal-actions">
+          <button id="settings-cancel" class="btn btn-ghost" type="button">Close</button>
+          <button id="settings-save" class="btn btn-primary" type="button">Save settings</button>
+        </div>
+      </div>
+
+      <div class="security-group">
+        <h4>Security scan</h4>
+        <p class="modal-sub">Probe a device for common open ports and risky services.</p>
+        <div class="security-controls">
+          <select id="security-device"></select>
+          <button id="security-scan-btn" class="btn btn-sm btn-ghost" type="button">Scan ports</button>
+        </div>
+        <div id="security-error" class="form-error hidden"></div>
+        <div id="security-results" class="security-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

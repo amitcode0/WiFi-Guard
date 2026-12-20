@@ -1,0 +1,4 @@
+flask>=3.0
+scapy>=2.6
+zeroconf>=0.130
+tplinkrouterc6u>=5.0

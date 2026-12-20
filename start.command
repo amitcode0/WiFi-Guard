@@ -1,0 +1,70 @@
+#!/bin/bash
+set -uo pipefail
+
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$APP_DIR" || exit 1
+PORT="${PORT:-8090}"
+LOG_DIR="$APP_DIR/logs"
+LOG_FILE="$LOG_DIR/wifi-guard.log"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Root privileges are required to scan and block devices. Elevating with sudo..."
+  exec sudo -- env "PORT=$PORT" "$APP_DIR/start.command" "$@"
+fi
+
+if [ ! -x "$APP_DIR/.venv/bin/python" ]; then
+  echo "Setting up the virtual environment..."
+  python3 -m venv "$APP_DIR/.venv" || exit 1
+  "$APP_DIR/.venv/bin/pip" install --quiet --upgrade pip || exit 1
+  "$APP_DIR/.venv/bin/pip" install --quiet -r "$APP_DIR/requirements.txt" || exit 1
+fi
+
+echo "Stopping any running WiFi Guard process on port $PORT..."
+OLD_PIDS="$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+
+if [ -n "$OLD_PIDS" ]; then
+  for pid in $OLD_PIDS; do
+    CMD="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+    case "$CMD" in
+      *app.py*) ;;
+      *)
+        echo "Port $PORT is in use by a process that is not WiFi Guard:"
+        echo "  $CMD"
+        echo "Stop it first, or run with a different port: PORT=9000 $0"
+        exit 1
+        ;;
+    esac
+  done
+
+  kill -TERM $OLD_PIDS 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -z "$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)" ] && break
+    sleep 0.5
+  done
+
+  REMAINING="$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+  if [ -n "$REMAINING" ]; then
+    echo "Force-stopping leftover process(es): $REMAINING"
+    kill -KILL $REMAINING 2>/dev/null || true
+    sleep 0.5
+  fi
+fi
+
+if [ -n "$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)" ]; then
+  echo "Could not free port $PORT:"
+  lsof -nP -iTCP:"$PORT" -sTCP:LISTEN
+  exit 1
+fi
+
+mkdir -p "$LOG_DIR" || exit 1
+if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE" | tr -d ' ')" -gt 5242880 ]; then
+  mv -f "$LOG_FILE" "$LOG_FILE.1"
+fi
+
+printf '\n===== WiFi Guard started %s =====\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" | tee -a "$LOG_FILE"
+echo "Dashboard: http://127.0.0.1:$PORT"
+echo "Log file:  $LOG_FILE"
+echo "Keep this window open. Press Ctrl+C to stop."
+echo
+
+PYTHONUNBUFFERED=1 "$APP_DIR/.venv/bin/python" "$APP_DIR/app.py" 2>&1 | tee -a "$LOG_FILE"

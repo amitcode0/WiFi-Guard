@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+names.json
+wifi_guard.db
+wifi_guard.db-*
+data/
+.env
+logs/
