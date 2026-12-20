@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 from scapy.all import ARP, BOOTP, DHCP, IP, AsyncSniffer, Ether, conf, get_if_hwaddr, getmacbyip, srp
 
+conf.timeout = 1
+
 try:
     from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
 except ImportError:
@@ -566,7 +568,7 @@ def _arp_cache(iface):
     return entries
 
 
-def scan_devices(timeout=1.5):
+def scan_devices(timeout=0.8):
     info = get_network_info()
     hosts = info.pop("_hosts")
     iface = info["interface"]
@@ -575,7 +577,7 @@ def scan_devices(timeout=1.5):
     with ThreadPoolExecutor(max_workers=1) as pool:
         mdns_future = pool.submit(_mdns_names)
         packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=[str(host) for host in hosts])
-        answered, _ = srp(packet, timeout=timeout, iface=iface, verbose=False, retry=1)
+        answered, _ = srp(packet, timeout=timeout, iface=iface, verbose=False, retry=0)
 
     network = ipaddress.IPv4Network(info["cidr"], strict=False)
 
@@ -613,7 +615,7 @@ def scan_devices(timeout=1.5):
         _gateway_watch["mac"] = found.get(info["gateway"])
 
     try:
-        mdns_map = mdns_future.result(timeout=5)
+        mdns_map = mdns_future.result(timeout=2)
     except Exception:
         mdns_map = {}
     hostnames = _resolve_names(list(found), mdns_map)
