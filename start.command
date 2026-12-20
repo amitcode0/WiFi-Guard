@@ -9,7 +9,7 @@ LOG_FILE="$LOG_DIR/wifi-guard.log"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Root privileges are required to scan and block devices. Elevating with sudo..."
-  exec sudo -- env "PORT=$PORT" "$APP_DIR/start.command" "$@"
+  exec sudo -- env "HOST=$HOST" "PORT=$PORT" "$APP_DIR/start.command" "$@"
 fi
 
 if [ ! -x "$APP_DIR/.venv/bin/python" ]; then
@@ -61,11 +61,13 @@ if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE" | tr -d ' ')" -gt 5242880 ]; t
   mv -f "$LOG_FILE" "$LOG_FILE.1"
 fi
 
-LAN_IP="$(python3 -c 'import socket; s=socket.socket(); s.connect(("8.8.8.8", 80)); print(s.getsockname()[0]); s.close()' 2>/dev/null || echo unknown)"
+LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || python3 -c 'import socket; s=socket.socket(); s.connect(("8.8.8.8", 80)); print(s.getsockname()[0]); s.close()' 2>/dev/null || echo unknown)"
 
 printf '\n===== WiFi Guard started %s =====\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" | tee -a "$LOG_FILE"
-echo "Dashboard: http://127.0.0.1:$PORT"
-if [ "$LAN_IP" != "unknown" ]; then echo "iPhone / other devices: http://$LAN_IP:$PORT (same WiFi)"; fi
+echo "Dashboard on this Mac: http://127.0.0.1:$PORT"
+if [ "$LAN_IP" != "unknown" ]; then
+  echo "Open on iPhone / same WiFi: http://$LAN_IP:$PORT"
+fi
 echo "Log file:  $LOG_FILE"
 echo "Keep this window open. Press Ctrl+C to stop."
 echo
