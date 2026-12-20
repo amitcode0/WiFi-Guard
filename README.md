@@ -77,7 +77,10 @@ Many devices — phones, IoT plugs, extenders — never announce a hostname on t
 - adds sleeping devices that the ARP scan cannot see (shown as **Idle**),
 - lets you block those devices too, since their MAC is already known.
 
-TP-Link support is provided by the [`tplinkrouterc6u`](https://pypi.org/project/tplinkrouterc6u/) library and covers many Archer and Deco models; if your firmware is unsupported you'll see the library's error in the dialog. Credentials are held in memory only — never written to disk or logs. Router-side blocking requires the client and Access Control mode described above; non-TP-Link routers are not supported yet.
+Router brand support is pluggable in `netguard/router.py`. The router login modal now lets you choose a brand; only TP-Link is implemented, implemented through [`tplinkrouterc6u`](https://pypi.org/project/tplinkrouterc6u/) for many Archer and Deco models. If your firmware is unsupported you'll see the library's error in the dialog. Other brands show "not implemented yet" until someone adds a `RouterClient` subclass and registers it. Credentials are held in memory only — never written to disk or logs. Router-side blocking requires the client and Access Control mode described above.
+
+### Adding another router brand
+Subclass `RouterClient` in `netguard/router.py`: implement `authorize()`, `get_clients()`, `supports_blocking()`, `block_device()`, and `unblock_device()`; optionally override `ensure_blacklist()`, `get_blocked_devices()`, and `logout()`. Set `vendor` and `label`, decorate the class with `@register_router_client`, then choose the brand in the router login modal.
 
 ## Settings
 
@@ -86,7 +89,7 @@ Open the gear icon in the top bar:
 - **Alerts** — native macOS notifications for new devices, blocks, auto-guard, and security alerts (the activity feed always records events)
 - **Auto-guard** — trust all current devices, then block every new untrusted device automatically while running
 - **Traffic monitor** — opt-in packet counting; uses extra CPU and restarts the packet listener
-- **Blocking method** — ARP interception (temporary) or TP-Link router blacklist (persistent)
+- **Blocking method** — ARP interception (temporary) or connected router blacklist (persistent; brand chosen at login, TP-Link implemented)
 - **Security scan** — choose a device and probe its common TCP ports
 
 ## Safety and limits

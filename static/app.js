@@ -29,6 +29,7 @@ const refs = {
   routerHost: $("router-host"),
   routerUser: $("router-user"),
   routerPass: $("router-pass"),
+  routerVendor: $("router-vendor"),
   routerError: $("router-error"),
   routerConnected: $("router-connected"),
   routerConnectedText: $("router-connected-text"),
@@ -607,10 +608,11 @@ function updateRouterUi(router) {
   refs.routerDisconnect.classList.toggle("hidden", !connected);
   if (refs.routerHint) refs.routerHint.classList.toggle("hidden", connected);
   if (connected) {
+    const label = state.router.label || "Router";
     const blocking = state.router.blocking
       ? " Router MAC blacklisting is supported."
       : " Router MAC blacklisting is not supported on this model.";
-    refs.routerConnectedText.textContent = `Connected to ${state.router.host || "the router"} \u2014 ${state.router.clients || 0} devices known. Names are pulled from the router automatically.${blocking}`;
+    refs.routerConnectedText.textContent = `Connected to ${label} at ${state.router.host || "the router"} \u2014 ${state.router.clients || 0} devices known. Names are pulled from the router automatically.${blocking}`;
   }
 }
 
@@ -620,6 +622,11 @@ async function openRouterModal() {
   refs.routerPass.value = "";
   if (!refs.routerHost.value) {
     refs.routerHost.value = (state.network && state.network.gateway) || "";
+  }
+  if (refs.routerVendor) {
+    refs.routerHint.textContent = refs.routerVendor.value === "tplink"
+      ? "Read names and block via TP-Link Access Control."
+      : "This brand is not implemented yet. Add a RouterClient subclass in netguard/router.py.";
   }
   updateRouterUi();
   refs.routerModal.classList.remove("hidden");
@@ -677,6 +684,7 @@ async function connectRouter() {
         host: refs.routerHost.value.trim(),
         username: refs.routerUser.value.trim() || "admin",
         password: refs.routerPass.value,
+        vendor: refs.routerVendor ? refs.routerVendor.value : "tplink",
       }),
     });
     updateRouterUi(result.router);
@@ -959,8 +967,9 @@ async function deleteSchedule(schedule, button) {
 function updateEnforcementNote() {
   if (!refs.enforcementNote) return;
   const router = state.router || {};
+  const label = router.label || "Router";
   const base =
-    "Router mode uses your TP-Link Access Control blacklist and survives app restarts. It needs the blacklist mode selected in the router web UI.";
+    `Router mode uses ${label} Access Control blacklist and survives app restarts. It needs the blacklist mode selected in the router web UI.`;
   if (!router.connected) {
     refs.enforcementNote.textContent = `${base} No router is connected yet.`;
   } else if (!router.blocking) {
@@ -1102,6 +1111,13 @@ bind(refs.routerBtn, "click", openRouterModal);
 bind(refs.routerHintBtn, "click", openRouterModal);
 bind(refs.routerCancel, "click", closeRouterModal);
 bind(refs.routerSubmit, "click", connectRouter);
+bind(refs.routerVendor, "change", () => {
+  if (refs.routerHint) {
+    refs.routerHint.textContent = refs.routerVendor.value === "tplink"
+      ? "Read names and block via TP-Link Access Control."
+      : "This brand is not implemented yet. Add a RouterClient subclass in netguard/router.py.";
+  }
+});
 bind(refs.routerDisconnect, "click", disconnectRouter);
 bind(refs.routerModal, "click", (event) => {
   if (event.target === refs.routerModal) closeRouterModal();

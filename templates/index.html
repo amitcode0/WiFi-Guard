@@ -162,7 +162,7 @@
 
       <p id="router-hint" class="table-hint">
         Sleeping phones and IoT devices don't always answer scans.
-        <button type="button" id="router-hint-btn">Connect your TP-Link router</button>
+        <button type="button" id="router-hint-btn">Connect your router</button>
         to include them.
       </p>
     </section>
@@ -194,9 +194,22 @@
   <div id="router-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="router-title">
     <div class="modal-card">
       <h3 id="router-title">Connect your router</h3>
-      <p>WiFi Guard can read friendly device names and sleeping devices from your TP-Link
-        router's client list. Credentials stay in memory and are never saved.</p>
+      <p>WiFi Guard can read friendly device names and sleeping devices from your router's
+        client list. Credentials stay in memory and are never saved.</p>
       <div id="router-form">
+        <label class="form-field">Router brand
+          <select id="router-vendor">
+            <option value="tplink" selected>TP-Link</option>
+            <option value="netgear">Netgear (not implemented yet)</option>
+            <option value="asus">ASUS (not implemented yet)</option>
+            <option value="linksys">Linksys (not implemented yet)</option>
+            <option value="tenda">Tenda (not implemented yet)</option>
+            <option value="d-link">D-Link (not implemented yet)</option>
+            <option value="huawei">Huawei (not implemented yet)</option>
+            <option value="zte">ZTE (not implemented yet)</option>
+            <option value="other">Other (not implemented yet)</option>
+          </select>
+        </label>
         <label class="form-field">Router address
           <input id="router-host" type="text" placeholder="192.168.1.1" autocomplete="off">
         </label>

@@ -633,6 +633,7 @@ def api_router_login():
     host = str(data.get("host", "")).strip()
     username = str(data.get("username", "admin")).strip() or "admin"
     password = str(data.get("password", ""))
+    vendor = str(data.get("vendor", "tplink")).strip() or "tplink"
 
     if not host:
         try:
@@ -646,7 +647,7 @@ def api_router_login():
         return jsonify({"error": "Router address and password are required."}), 400
 
     try:
-        count = router_names.connect(host, username, password)
+        count = router_names.connect(host, username, password, vendor=vendor)
     except RouterError as exc:
         return jsonify({"error": f"Could not connect to the router: {exc}"}), 400
 
