@@ -53,6 +53,25 @@ To run without elevation (dashboard works, scanning and blocking disabled):
 
 Use a different port with `PORT=9000 ./start.command`.
 
+### Control from iPhone on the same WiFi
+
+By default the server listens only on this Mac (`127.0.0.1`), so iPhone cannot reach it. To use Safari on iPhone as the dashboard:
+
+1. Find your Mac’s WiFi IP address (System Settings → Wi-Fi → network details → IP Address, or `ipconfig getifaddr en0` in Terminal).
+2. Start the server bound to all interfaces:
+
+```bash
+HOST=0.0.0.0 PORT=8090 ./start.command
+```
+
+3. On iPhone, open Safari at:
+
+```
+http://<your-mac-wifi-ip>:8090
+```
+
+⚠️ Binding to `0.0.0.0` exposes the dashboard to every device on your WiFi. There is no login yet, so only do this on a trusted home network.
+
 ## How it works
 
 1. **Scan** — sends ARP requests for every host in the local subnet (`srp` via scapy, with one retry), merges results with the ARP cache, then names devices using Bonjour/mDNS services, NetBIOS (Windows), and reverse DNS. A passive sniffer also watches ARP and DHCP traffic in the background and remembers recently seen devices and DHCP hostnames, so phones and IoT gear show up as soon as they send anything. Unnamed devices fall back to vendor names like `TP-Link device (8888)`.

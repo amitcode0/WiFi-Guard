@@ -681,11 +681,12 @@ atexit.register(scheduler.stop)
 
 
 if __name__ == "__main__":
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8090"))
-    url = f"http://127.0.0.1:{port}"
+    url = f"http://{host}:{port}"
     if os.geteuid() != 0:
         print("WARNING: not running as root. Scanning and blocking will not work.")
         print("Restart with: sudo .venv/bin/python app.py")
     print(f"WiFi Guard running at {url}")
     print(f"State database: {store.path}")
-    app.run(host="127.0.0.1", port=port, debug=False)
+    app.run(host=host, port=port, debug=False)
