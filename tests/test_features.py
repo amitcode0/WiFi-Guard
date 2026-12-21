@@ -3,7 +3,9 @@ import tempfile
 import threading
 import unittest
 from datetime import datetime
+from unittest.mock import patch
 
+from netguard import scanner
 from netguard.blocker import BlockError
 from netguard.guard import Guard, GuardError
 from netguard.router import RouterNames
@@ -70,6 +72,68 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(baseline)
         self.assertEqual(second, [])
         self.assertEqual(self.store.device(mac)["ip"], "192.168.1.21")
+
+
+class ScannerTests(unittest.TestCase):
+    class Response:
+        def __init__(self, psrc, hwsrc):
+            self.psrc = psrc
+            self.hwsrc = hwsrc
+
+    def test_arp_cache_normalizes_short_octets(self):
+        output = "? (192.168.1.102) at f2:25:9:58:76:34 on en0 ifscope permanent [ethernet]\n"
+        with patch.object(scanner, "_run", return_value=output):
+            entries = scanner._arp_cache("en0")
+        self.assertEqual(entries, {"192.168.1.102": "f2:25:09:58:76:34"})
+
+    def test_scan_deduplicates_self_and_stale_arp_mac(self):
+        self_mac = "f2:25:09:58:76:34"
+        phone_mac = "86:2d:48:0d:cb:9a"
+        other_mac = "16:bd:9f:cc:64:fd"
+        gateway_mac = "74:da:88:38:64:20"
+        info = {
+            "interface": "en0",
+            "ip": "192.168.1.102",
+            "mac": self_mac,
+            "netmask": "255.255.255.0",
+            "cidr": "192.168.1.0/24",
+            "gateway": "192.168.1.1",
+            "is_root": True,
+            "_hosts": ["192.168.1.1", "192.168.1.102", "192.168.1.104"],
+        }
+        arp_cache = {
+            "192.168.1.102": self_mac,
+            "192.168.1.105": phone_mac,
+            "192.168.1.106": other_mac,
+        }
+
+        calls = {"count": 0}
+
+        def fake_srp(packet, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return ([(None, self.Response("192.168.1.104", phone_mac))], [])
+            return ([], [])
+
+        with patch.object(scanner, "get_network_info", side_effect=lambda: dict(info)), \
+            patch.object(scanner, "_ensure_sniffer"), \
+            patch.object(scanner, "_mdns_names", return_value={}), \
+            patch.object(scanner, "_arp_cache", return_value=arp_cache), \
+            patch.object(scanner, "srp", side_effect=fake_srp), \
+            patch.object(scanner, "getmacbyip", return_value=gateway_mac), \
+            patch.object(scanner, "_resolve_names", return_value={}):
+            result = scanner.scan_devices()
+
+        devices = {device["ip"]: device for device in result["devices"]}
+        self.assertEqual(len(result["devices"]), len(devices))
+        self.assertEqual(
+            set(devices), {"192.168.1.1", "192.168.1.102", "192.168.1.104", "192.168.1.106"}
+        )
+        self.assertEqual(devices["192.168.1.102"]["mac"], self_mac)
+        self.assertTrue(devices["192.168.1.102"]["is_self"])
+        self.assertEqual(devices["192.168.1.104"]["mac"], phone_mac)
+        self.assertEqual(devices["192.168.1.106"]["mac"], other_mac)
+        self.assertFalse(devices["192.168.1.106"]["online"])
 
 
 class RouterTests(unittest.TestCase):

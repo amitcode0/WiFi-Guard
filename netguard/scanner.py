@@ -560,6 +560,16 @@ def _resolve_names(ips, mdns_map, timeout=2.0):
     return names
 
 
+def _normalize_mac(mac):
+    parts = (mac or "").strip().lower().replace("-", ":").split(":")
+    if len(parts) != 6:
+        return None
+    try:
+        return ":".join(f"{int(part, 16):02x}" for part in parts)
+    except ValueError:
+        return None
+
+
 def _arp_cache(iface):
     entries = {}
     out = _run(["arp", "-an"])
@@ -568,7 +578,9 @@ def _arp_cache(iface):
             continue
         match = re.search(r"\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]+)", line)
         if match:
-            entries[match.group(1)] = match.group(2).lower()
+            mac = _normalize_mac(match.group(2))
+            if mac:
+                entries[match.group(1)] = mac
     return entries
 
 
@@ -601,28 +613,36 @@ def scan_devices(timeout=0.8):
         return address not in (network.network_address, network.broadcast_address)
 
     found = {}
-    self_mac = (info["mac"] or "").lower()
+    self_mac = _normalize_mac(info["mac"]) or (info["mac"] or "").lower()
     for _, response in answered:
-        source_mac = response.hwsrc.lower()
+        source_mac = _normalize_mac(response.hwsrc) or response.hwsrc.lower()
         if source_mac == self_mac:
             continue
         found[response.psrc] = source_mac
 
-    cached = {ip: mac for ip, mac in _arp_cache(iface).items() if ip not in found and _is_visible(ip)}
+    found.setdefault(info["ip"], self_mac)
+    cached = {
+        ip: mac
+        for ip, mac in _arp_cache(iface).items()
+        if ip not in found and ip != info["gateway"] and _is_visible(ip)
+    }
     idle = {}
     if cached:
         probes = [Ether(dst=mac) / ARP(pdst=ip) for ip, mac in cached.items()]
         alive, _ = srp(probes, timeout=0.8, iface=iface, verbose=False, retry=0)
         for _, response in alive:
-            source_mac = response.hwsrc.lower()
+            source_mac = _normalize_mac(response.hwsrc) or response.hwsrc.lower()
             if source_mac == self_mac:
                 continue
             found[response.psrc] = source_mac
-        idle = {ip: mac for ip, mac in cached.items() if ip not in found}
+        found_macs = set(found.values())
+        idle = {
+            ip: mac
+            for ip, mac in cached.items()
+            if ip not in found and mac not in found_macs
+        }
         if len(idle) > 20:
             idle = dict(list(idle.items())[:20])
-
-    found.setdefault(info["ip"], info["mac"])
 
     if info["gateway"] and info["gateway"] not in found:
         try:
@@ -630,7 +650,7 @@ def scan_devices(timeout=0.8):
         except Exception:
             gateway_mac = None
         if gateway_mac:
-            found[info["gateway"]] = gateway_mac.lower()
+            found[info["gateway"]] = _normalize_mac(gateway_mac) or gateway_mac.lower()
 
     found = {ip: mac for ip, mac in found.items() if _is_visible(ip)}
     idle = {ip: mac for ip, mac in idle.items() if _is_visible(ip)}
@@ -644,31 +664,31 @@ def scan_devices(timeout=0.8):
     hostnames = _resolve_names(list(found) + list(idle), mdns_map)
 
     devices = []
+    seen_ips = set()
+    seen_macs = set()
+
+    def add_device(ip, mac, online, source):
+        if ip in seen_ips or mac in seen_macs:
+            return
+        seen_ips.add(ip)
+        seen_macs.add(mac)
+        devices.append(
+            {
+                "ip": ip,
+                "mac": mac,
+                "hostname": hostnames.get(ip),
+                "vendor": vendor_for(mac),
+                "is_self": ip == info["ip"],
+                "is_gateway": ip == info["gateway"],
+                "online": online,
+                "source": source,
+            }
+        )
+
     for ip, mac in found.items():
-        devices.append(
-            {
-                "ip": ip,
-                "mac": mac,
-                "hostname": hostnames.get(ip),
-                "vendor": vendor_for(mac),
-                "is_self": ip == info["ip"],
-                "is_gateway": ip == info["gateway"],
-                "online": True,
-            }
-        )
+        add_device(ip, mac, True, "scan")
     for ip, mac in idle.items():
-        devices.append(
-            {
-                "ip": ip,
-                "mac": mac,
-                "hostname": hostnames.get(ip),
-                "vendor": vendor_for(mac),
-                "is_self": ip == info["ip"],
-                "is_gateway": ip == info["gateway"],
-                "online": False,
-                "source": "cache",
-            }
-        )
+        add_device(ip, mac, False, "cache")
 
     devices.sort(key=lambda device: (not device["is_gateway"], not device["is_self"], ipaddress.IPv4Address(device["ip"])))
     return {"network": info, "devices": devices}
