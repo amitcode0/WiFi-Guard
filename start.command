@@ -3,6 +3,7 @@ set -uo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$APP_DIR" || exit 1
+HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8090}"
 LOG_DIR="$APP_DIR/logs"
 LOG_FILE="$LOG_DIR/wifi-guard.log"
@@ -65,8 +66,13 @@ LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || python3 -c 'import socket; s=soc
 
 printf '\n===== WiFi Guard started %s =====\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" | tee -a "$LOG_FILE"
 echo "Dashboard on this Mac: http://127.0.0.1:$PORT"
-if [ "$LAN_IP" != "unknown" ]; then
-  echo "Open on iPhone / same WiFi: http://$LAN_IP:$PORT"
+if [ "$HOST" = "0.0.0.0" ]; then
+  if [ "$LAN_IP" != "unknown" ]; then
+    echo "Open on iPhone / same WiFi: http://$LAN_IP:$PORT"
+  fi
+  echo "LAN access: enabled (no login; use only on a trusted home network)."
+else
+  echo "LAN access: off (set HOST=0.0.0.0 to use the dashboard from iPhone)."
 fi
 echo "Log file:  $LOG_FILE"
 echo "Keep this window open. Press Ctrl+C to stop."

@@ -1,8 +1,10 @@
 import os
 import tempfile
+import threading
 import unittest
 from datetime import datetime
 
+from netguard.router import RouterNames
 from netguard.scheduler import ScheduleRunner, format_days, schedule_active
 from netguard.storage import Store
 
@@ -66,6 +68,17 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(baseline)
         self.assertEqual(second, [])
         self.assertEqual(self.store.device(mac)["ip"], "192.168.1.21")
+
+
+class RouterTests(unittest.TestCase):
+    def test_status_does_not_deadlock(self):
+        names = RouterNames()
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(names.status()), daemon=True)
+        thread.start()
+        thread.join(1.0)
+        self.assertFalse(thread.is_alive())
+        self.assertIn("blocking", result)
 
 
 class ScheduleTests(unittest.TestCase):

@@ -38,7 +38,7 @@ _mdns_cache = {"at": 0.0, "map": {}}
 
 def _run(cmd):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return ""
 
@@ -542,9 +542,13 @@ def _resolve_names(ips, mdns_map, timeout=2.0):
     if not ips:
         return names
 
-    with ThreadPoolExecutor(max_workers=min(32, len(ips))) as pool:
+    pool = ThreadPoolExecutor(max_workers=min(32, len(ips)))
+    done = set()
+    try:
         futures = [pool.submit(resolve, ip) for ip in ips]
         done, _ = wait(futures, timeout=timeout)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     for future in done:
         try:
@@ -574,10 +578,19 @@ def scan_devices(timeout=0.8):
     iface = info["interface"]
     _ensure_sniffer(iface)
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        mdns_future = pool.submit(_mdns_names)
-        packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=[str(host) for host in hosts])
-        answered, _ = srp(packet, timeout=timeout, iface=iface, verbose=False, retry=0)
+    mdns_box = {}
+
+    def _collect_mdns():
+        try:
+            mdns_box["map"] = _mdns_names()
+        except Exception:
+            mdns_box["map"] = {}
+
+    mdns_thread = threading.Thread(target=_collect_mdns, daemon=True, name="mdns-scan")
+    mdns_thread.start()
+
+    packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=[str(host) for host in hosts])
+    answered, _ = srp(packet, timeout=timeout, iface=iface, verbose=False, retry=0)
 
     network = ipaddress.IPv4Network(info["cidr"], strict=False)
 
@@ -592,11 +605,15 @@ def scan_devices(timeout=0.8):
         found[response.psrc] = response.hwsrc.lower()
 
     cached = {ip: mac for ip, mac in _arp_cache(iface).items() if ip not in found and _is_visible(ip)}
+    idle = {}
     if cached:
         probes = [Ether(dst=mac) / ARP(pdst=ip) for ip, mac in cached.items()]
-        alive, _ = srp(probes, timeout=1.0, iface=iface, verbose=False)
+        alive, _ = srp(probes, timeout=0.8, iface=iface, verbose=False, retry=0)
         for _, response in alive:
             found[response.psrc] = response.hwsrc.lower()
+        idle = {ip: mac for ip, mac in cached.items() if ip not in found}
+        if len(idle) > 20:
+            idle = dict(list(idle.items())[:20])
 
     found.setdefault(info["ip"], info["mac"])
 
@@ -609,16 +626,15 @@ def scan_devices(timeout=0.8):
             found[info["gateway"]] = gateway_mac.lower()
 
     found = {ip: mac for ip, mac in found.items() if _is_visible(ip)}
+    idle = {ip: mac for ip, mac in idle.items() if _is_visible(ip)}
 
     with _gateway_lock:
         _gateway_watch["ip"] = info["gateway"]
         _gateway_watch["mac"] = found.get(info["gateway"])
 
-    try:
-        mdns_map = mdns_future.result(timeout=2)
-    except Exception:
-        mdns_map = {}
-    hostnames = _resolve_names(list(found), mdns_map)
+    mdns_thread.join(timeout=2.0)
+    mdns_map = mdns_box.get("map", {})
+    hostnames = _resolve_names(list(found) + list(idle), mdns_map)
 
     devices = []
     for ip, mac in found.items():
@@ -630,6 +646,20 @@ def scan_devices(timeout=0.8):
                 "vendor": vendor_for(mac),
                 "is_self": ip == info["ip"],
                 "is_gateway": ip == info["gateway"],
+                "online": True,
+            }
+        )
+    for ip, mac in idle.items():
+        devices.append(
+            {
+                "ip": ip,
+                "mac": mac,
+                "hostname": hostnames.get(ip),
+                "vendor": vendor_for(mac),
+                "is_self": ip == info["ip"],
+                "is_gateway": ip == info["gateway"],
+                "online": False,
+                "source": "cache",
             }
         )
 

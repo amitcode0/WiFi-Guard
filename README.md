@@ -37,10 +37,11 @@ cd wifi-guard
 ./start.command
 ```
 
-It stops any running WiFi Guard instance, creates the virtualenv and installs dependencies if needed, elevates with `sudo`, streams the log to the Terminal, and also appends it to `logs/wifi-guard.log`. The dashboard is served at:
+It stops any running WiFi Guard instance, creates the virtualenv and installs dependencies if needed, elevates with `sudo`, streams the log to the Terminal, and also appends it to `logs/wifi-guard.log`. It listens on all interfaces by default and prints both URLs:
 
 ```
 http://127.0.0.1:8090
+http://<your-mac-wifi-ip>:8090
 ```
 
 `restart.command` does the same thing, for anyone used to the old name. To start without stopping an existing instance, use `./run.sh`.
@@ -53,24 +54,23 @@ To run without elevation (dashboard works, scanning and blocking disabled):
 
 Use a different port with `PORT=9000 ./start.command`.
 
+To keep the dashboard local to the Mac only, start with `HOST=127.0.0.1 ./start.command`.
+
 ### Control from iPhone on the same WiFi
 
-By default the server listens only on this Mac (`127.0.0.1`), so iPhone cannot reach it. To use Safari on iPhone as the dashboard:
+`start.command` prints a line like:
 
-1. Find your Mac’s WiFi IP address (System Settings → Wi-Fi → network details → IP Address, or `ipconfig getifaddr en0` in Terminal).
-2. Start the server bound to all interfaces:
+```
+Open on iPhone / same WiFi: http://192.168.1.115:8090
+```
+
+Open that URL in Safari on iPhone (the Mac and iPhone must be on the same WiFi, and the Mac must stay awake). If the server is not listening on `0.0.0.0`, start it with:
 
 ```bash
 HOST=0.0.0.0 PORT=8090 ./start.command
 ```
 
-3. On iPhone, open Safari at:
-
-```
-http://<your-mac-wifi-ip>:8090
-```
-
-⚠️ Binding to `0.0.0.0` exposes the dashboard to every device on your WiFi. There is no login yet, so only do this on a trusted home network.
+⚠️ Listening on `0.0.0.0` exposes the dashboard to every device on your WiFi. There is no login yet, so only do this on a trusted home network.
 
 ## How it works
 

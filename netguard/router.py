@@ -144,7 +144,7 @@ class TplinkRouterClient(RouterClient):
 
 class RouterNames:
     def __init__(self):
-        self._guard = threading.Lock()
+        self._guard = threading.RLock()
         self._router = None
         self._clients = []
         self._fetched_at = 0.0

@@ -28,9 +28,49 @@ router_names = RouterNames()
 guard = Guard(blocker, store, router_names)
 
 CACHE_TTL = 15.0
+SCAN_TIMEOUT = 10.0
 _cache = {"fetched_at": 0.0, "network": None, "devices": None}
 _devices_lock = threading.RLock()
+_scan_lock = threading.Lock()
 MAC_PATTERN = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
+
+def _fallback_network():
+    try:
+        info = scanner.get_network_info()
+        info.pop("_hosts", None)
+        return info
+    except Exception:
+        return {
+            "cidr": None,
+            "gateway": None,
+            "interface": None,
+            "ip": None,
+            "netmask": None,
+            "mac": None,
+            "is_root": os.geteuid() == 0,
+        }
+
+
+def _scan_with_timeout(timeout=SCAN_TIMEOUT):
+    box = {}
+
+    def run():
+        try:
+            box["result"] = scanner.scan_devices()
+        except Exception as exc:
+            box["error"] = exc
+
+    thread = threading.Thread(target=run, daemon=True, name="network-scan")
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        app.logger.warning("Network scan timed out after %.0fs", timeout)
+        return None
+    if "error" in box:
+        app.logger.warning("Network scan failed: %s", box["error"])
+        return None
+    return box.get("result")
 
 
 def _load_legacy_names():
@@ -217,19 +257,44 @@ def _auto_guard_eligible(device, trusted):
 
 
 def _current_devices(force=False):
+    requested_at = time.time()
     with _devices_lock:
-        now = time.time()
-        if force or _cache["devices"] is None or now - _cache["fetched_at"] > CACHE_TTL:
-            result = scanner.scan_devices()
-            _cache.update(fetched_at=time.time(), network=result["network"], devices=result["devices"])
+        stale = _cache["devices"] is None or requested_at - _cache["fetched_at"] > CACHE_TTL
 
-        devices = [dict(device) for device in _cache["devices"]]
+    if force or stale:
+        with _scan_lock:
+            with _devices_lock:
+                refreshed_while_waiting = (
+                    _cache["devices"] is not None and _cache["fetched_at"] >= requested_at
+                )
+                stale = _cache["devices"] is None or time.time() - _cache["fetched_at"] > CACHE_TTL
+            if (stale or force) and not refreshed_while_waiting:
+                result = _scan_with_timeout()
+                if result:
+                    with _devices_lock:
+                        _cache.update(
+                            fetched_at=time.time(),
+                            network=result["network"],
+                            devices=result["devices"],
+                        )
+                else:
+                    with _devices_lock:
+                        if _cache["devices"] is None:
+                            _cache.update(
+                                fetched_at=time.time(),
+                                network=_fallback_network(),
+                                devices=[],
+                            )
+
+    with _devices_lock:
+        network = _cache["network"] or _fallback_network()
+        devices = [dict(device) for device in (_cache["devices"] or [])]
         for device in devices:
             device.setdefault("online", True)
             device.setdefault("source", "scan")
 
-        devices = _merge_router_clients(devices, _cache["network"])
-        devices = _merge_recent_devices(devices, _cache["network"])
+        devices = _merge_router_clients(devices, network)
+        devices = _merge_recent_devices(devices, network)
         devices = _sort_devices(devices)
 
         names = store.names()
@@ -246,7 +311,12 @@ def _current_devices(force=False):
                 ip=alert.get("ip"),
             )
 
-        new_devices, baseline = store.observe(devices)
+        try:
+            new_devices, baseline = store.observe(devices)
+        except Exception:
+            app.logger.exception("Could not save scan results to the database")
+            new_devices, baseline = [], True
+
         if not baseline:
             for device in new_devices:
                 if device.get("is_gateway") or device.get("is_self"):
