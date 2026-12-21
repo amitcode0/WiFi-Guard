@@ -250,58 +250,81 @@ class Guard:
         mac = self._normalize(mac)
         ip = str(ip or "").strip() or None
         with self._guard:
-            if not mac and ip:
+            targets = set()
+            if mac:
+                targets.add(mac)
+            if ip:
+                for known_mac, entry in self._manual.items():
+                    if entry.get("ip") == ip:
+                        targets.add(known_mac)
                 for known_mac, device in self._devices.items():
-                    if device["ip"] == ip:
-                        mac = known_mac
-                        break
-            if not mac:
-                if ip and ip in self.blocker.blocked():
+                    if device.get("ip") == ip:
+                        targets.add(known_mac)
+
+            if any(target in self._scheduled for target in targets):
+                raise GuardError(
+                    "A schedule is currently blocking this device. Turn the schedule off to unblock it."
+                )
+
+            arp = self.blocker.blocked()
+            router_targets = {
+                target
+                for target in targets
+                if target in self._router_macs
+                or (self._manual.get(target) or {}).get("method") == "router"
+            }
+            if router_targets:
+                if not self.router.connected or not self.router.supports_blocking():
+                    raise GuardError(
+                        "This device is blocked on the router. Reconnect the router to remove "
+                        "its blacklist entry."
+                    )
+                for target in router_targets:
+                    try:
+                        self.router.unblock(target)
+                    except Exception as exc:
+                        raise GuardError(str(exc)) from exc
+
+            ips_to_unblock = set()
+            if ip:
+                ips_to_unblock.add(ip)
+            for target in targets:
+                entry = self._manual.get(target)
+                if entry and entry.get("ip"):
+                    ips_to_unblock.add(entry["ip"])
+                device = self._devices.get(target)
+                if device and device.get("ip"):
+                    ips_to_unblock.add(device["ip"])
+
+            if not targets:
+                if ip and ip in arp:
                     try:
                         self.blocker.unblock(ip)
                     except BlockError:
                         pass
                     return True
                 raise GuardError("That device has no usable MAC address.")
-            if mac in self._scheduled:
-                raise GuardError(
-                    "A schedule is currently blocking this device. Turn the schedule off to unblock it."
-                )
-            row = self._manual.get(mac)
-            arp = self.blocker.blocked()
-            arp_blocked = bool(ip and ip in arp)
-            router_blocked = mac in self._router_macs
-            method = (row or {}).get("method", "arp") if row else None
-            if not row and not arp_blocked and not router_blocked:
+
+            has_manual = any(target in self._manual for target in targets)
+            has_arp = any(blocked_ip in arp for blocked_ip in ips_to_unblock)
+            has_router = bool(router_targets) or any(
+                target in self._router_macs for target in targets
+            )
+            if not has_manual and not has_arp and not has_router:
                 raise GuardError("That device is not blocked.")
 
-            if method == "router" or router_blocked:
-                if not self.router.connected or not self.router.supports_blocking():
-                    raise GuardError(
-                        "This device is blocked on the router. Reconnect the router to remove "
-                        "its blacklist entry."
-                    )
-                try:
-                    self.router.unblock(mac)
-                except Exception as exc:
-                    raise GuardError(str(exc)) from exc
-
-            if row and method == "arp":
-                blocked_ip = ip or row.get("ip")
+            for blocked_ip in ips_to_unblock:
                 if blocked_ip in arp:
                     try:
                         self.blocker.unblock(blocked_ip)
                     except BlockError:
                         pass
-            elif arp_blocked:
-                try:
-                    self.blocker.unblock(ip)
-                except BlockError:
-                    pass
 
-            self._manual.pop(mac, None)
-            self._router_macs.pop(mac, None)
-            self.store.remove_block(mac)
+            for target in targets:
+                self._manual.pop(target, None)
+                self._router_macs.pop(target, None)
+                self._restore_failed.discard(target)
+                self.store.remove_block(target)
         return True
 
     def block_all(self, devices, is_blockable):

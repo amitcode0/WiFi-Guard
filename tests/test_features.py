@@ -4,6 +4,8 @@ import threading
 import unittest
 from datetime import datetime
 
+from netguard.blocker import BlockError
+from netguard.guard import Guard, GuardError
 from netguard.router import RouterNames
 from netguard.scheduler import ScheduleRunner, format_days, schedule_active
 from netguard.storage import Store
@@ -79,6 +81,85 @@ class RouterTests(unittest.TestCase):
         thread.join(1.0)
         self.assertFalse(thread.is_alive())
         self.assertIn("blocking", result)
+
+
+class FakeBlocker:
+    def __init__(self, ips):
+        self._blocks = {ip: {"since": 1.0} for ip in ips}
+        self.unblocked = []
+
+    def blocked(self):
+        return {ip: dict(entry) for ip, entry in self._blocks.items()}
+
+    def unblock(self, ip):
+        if ip not in self._blocks:
+            raise BlockError("not blocked")
+        self.unblocked.append(ip)
+        self._blocks.pop(ip)
+
+
+class FakeStore:
+    def __init__(self, blocks):
+        self._blocks = {mac: dict(entry) for mac, entry in blocks.items()}
+
+    def blocks(self):
+        return {mac: dict(entry) for mac, entry in self._blocks.items()}
+
+    def get_settings(self):
+        return {"enforcement": "arp"}
+
+    def remove_block(self, mac):
+        self._blocks.pop(mac, None)
+
+
+class FakeRouter:
+    connected = False
+
+    def supports_blocking(self):
+        return False
+
+
+class GuardUnblockTests(unittest.TestCase):
+    OLD_MAC = "86:2d:48:0d:cb:9a"
+    NEW_MAC = "f2:25:09:58:76:34"
+    IP = "192.168.1.104"
+
+    def make_guard(self):
+        store = FakeStore(
+            {
+                self.OLD_MAC: {
+                    "ip": self.IP,
+                    "since": 1.0,
+                    "reason": "manual",
+                    "method": "arp",
+                }
+            }
+        )
+        blocker = FakeBlocker([self.IP])
+        guard = Guard(blocker, store, FakeRouter())
+        guard._devices = {self.NEW_MAC: {"ip": self.IP, "mac": self.NEW_MAC}}
+        return guard, blocker, store
+
+    def test_unblock_removes_stale_block_from_old_mac_at_same_ip(self):
+        guard, blocker, store = self.make_guard()
+        guard.unblock(ip=self.IP, mac=self.NEW_MAC)
+        self.assertEqual(blocker.blocked(), {})
+        self.assertEqual(store.blocks(), {})
+        self.assertEqual(guard.blocked_map(), {})
+
+    def test_unblock_by_ip_cleans_old_mac_and_device_mac(self):
+        guard, blocker, store = self.make_guard()
+        guard.unblock(ip=self.IP)
+        self.assertEqual(blocker.blocked(), {})
+        self.assertEqual(store.blocks(), {})
+        self.assertEqual(guard.blocked_map(), {})
+
+    def test_unblock_scheduled_device_is_rejected(self):
+        guard, blocker, store = self.make_guard()
+        guard._scheduled[self.NEW_MAC] = {"ip": self.IP, "since": 1.0, "blocked": True}
+        with self.assertRaises(GuardError):
+            guard.unblock(ip=self.IP)
+        self.assertIn(self.IP, blocker.blocked())
 
 
 class ScheduleTests(unittest.TestCase):

@@ -601,8 +601,12 @@ def scan_devices(timeout=0.8):
         return address not in (network.network_address, network.broadcast_address)
 
     found = {}
+    self_mac = (info["mac"] or "").lower()
     for _, response in answered:
-        found[response.psrc] = response.hwsrc.lower()
+        source_mac = response.hwsrc.lower()
+        if source_mac == self_mac:
+            continue
+        found[response.psrc] = source_mac
 
     cached = {ip: mac for ip, mac in _arp_cache(iface).items() if ip not in found and _is_visible(ip)}
     idle = {}
@@ -610,7 +614,10 @@ def scan_devices(timeout=0.8):
         probes = [Ether(dst=mac) / ARP(pdst=ip) for ip, mac in cached.items()]
         alive, _ = srp(probes, timeout=0.8, iface=iface, verbose=False, retry=0)
         for _, response in alive:
-            found[response.psrc] = response.hwsrc.lower()
+            source_mac = response.hwsrc.lower()
+            if source_mac == self_mac:
+                continue
+            found[response.psrc] = source_mac
         idle = {ip: mac for ip, mac in cached.items() if ip not in found}
         if len(idle) > 20:
             idle = dict(list(idle.items())[:20])

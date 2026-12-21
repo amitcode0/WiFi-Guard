@@ -553,7 +553,10 @@ async function unblock(device, button) {
   button.disabled = true;
   button.textContent = "Unblocking\u2026";
   try {
-    await api("/api/unblock", { method: "POST", body: JSON.stringify({ ip: device.ip }) });
+    await api("/api/unblock", {
+      method: "POST",
+      body: JSON.stringify({ ip: device.ip, mac: device.mac }),
+    });
     showToast("Device unblocked.");
     await loadDevices(false);
   } catch (error) {
