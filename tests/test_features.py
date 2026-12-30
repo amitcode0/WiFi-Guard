@@ -82,7 +82,9 @@ class ScannerTests(unittest.TestCase):
 
     def test_arp_cache_normalizes_short_octets(self):
         output = "? (192.168.1.102) at f2:25:9:58:76:34 on en0 ifscope permanent [ethernet]\n"
-        with patch.object(scanner, "_run", return_value=output):
+        with patch.object(scanner, "_arp_cache_macos", return_value=None), \
+            patch.object(scanner, "_arp_cache_linux", return_value=None), \
+            patch.object(scanner, "_run", return_value=output):
             entries = scanner._arp_cache("en0")
         self.assertEqual(entries, {"192.168.1.102": "f2:25:09:58:76:34"})
 
@@ -134,6 +136,19 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(devices["192.168.1.104"]["mac"], phone_mac)
         self.assertEqual(devices["192.168.1.106"]["mac"], other_mac)
         self.assertFalse(devices["192.168.1.106"]["online"])
+
+    def test_observe_remembers_ip_source_for_passive_discovery(self):
+        from scapy.all import Ether, IP, UDP
+
+        packet = (
+            Ether(src="aa:bb:cc:dd:ee:ff", dst="01:00:5e:00:00:fb")
+            / IP(src="192.168.1.55", dst="224.0.0.251")
+            / UDP(sport=5353, dport=5353)
+        )
+        with patch.dict(scanner._seen_devices, clear=True):
+            scanner._observe(packet)
+            self.assertEqual(scanner._seen_devices["192.168.1.55"]["mac"], "aa:bb:cc:dd:ee:ff")
+        self.assertEqual(scanner.traffic_snapshot(), {})
 
 
 class RouterTests(unittest.TestCase):

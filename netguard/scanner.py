@@ -1,9 +1,12 @@
+import ctypes
+import ctypes.util
 import ipaddress
 import os
 import re
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -214,6 +217,8 @@ def _dhcp_ip(packet, bootp):
 
 
 def _count_traffic(packet):
+    if not _traffic_enabled:
+        return
     if not packet.haslayer(IP) or not packet.haslayer(Ether):
         return
     try:
@@ -320,6 +325,10 @@ def _observe(packet):
                             gateway_ip,
                         )
             return
+        if packet.haslayer(IP) and packet.haslayer(Ether):
+            mac = (packet[Ether].src or "").lower()
+            if mac and mac not in _self_macs:
+                _remember(mac, packet[IP].src)
         if packet.haslayer(BOOTP):
             bootp = packet[BOOTP]
             if getattr(bootp, "op", None) != 1:
@@ -357,7 +366,11 @@ def _ensure_sniffer(iface):
         ):
             return
         _stop_sniffer()
-        bpf = "arp or ip" if _traffic_enabled else "arp or (udp port 67 or udp port 68)"
+        bpf = (
+            "arp or ip"
+            if _traffic_enabled
+            else "arp or (udp port 67 or udp port 68) or ether multicast"
+        )
         sniffer = AsyncSniffer(
             iface=iface,
             filter=bpf,
@@ -570,7 +583,103 @@ def _normalize_mac(mac):
         return None
 
 
+def _sockaddr_ipv4(msg, pos):
+    if pos + 8 > len(msg) or msg[pos] < 8 or msg[pos + 1] != socket.AF_INET:
+        return None
+    return socket.inet_ntoa(msg[pos + 4 : pos + 8])
+
+
+def _sockaddr_mac(msg, pos):
+    if pos + 8 > len(msg) or msg[pos] < 8 or msg[pos + 1] != 18:
+        return None
+    nlen = msg[pos + 5]
+    alen = msg[pos + 6]
+    if alen != 6:
+        return None
+    start = pos + 8 + nlen
+    if start + 6 > len(msg):
+        return None
+    return ":".join(f"{byte:02x}" for byte in msg[start : start + 6])
+
+
+def _arp_cache_macos(iface):
+    if sys.platform != "darwin":
+        return None
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        mib = (ctypes.c_int * 6)(4, 17, 0, 0, 2, 0x400)
+        size = ctypes.c_size_t(0)
+        if libc.sysctl(mib, 6, None, ctypes.byref(size), None, 0) != 0:
+            return None
+        buffer = ctypes.create_string_buffer(size.value)
+        if libc.sysctl(mib, 6, buffer, ctypes.byref(size), None, 0) != 0:
+            return None
+        data = buffer.raw[: size.value]
+        ifindex = socket.if_nametoindex(iface)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+    entries = {}
+    offset = 0
+    while offset + 4 <= len(data):
+        msg_len = struct.unpack_from("<H", data, offset)[0]
+        if msg_len < 4 or offset + msg_len > len(data):
+            break
+        msg = data[offset : offset + msg_len]
+        offset += msg_len
+        if struct.unpack_from("<i", msg, 4)[0] != ifindex:
+            continue
+        addrs = struct.unpack_from("<i", msg, 12)[0]
+        if not addrs & 0x3:
+            continue
+        pos = 92
+        ip = None
+        mac = None
+        for bit, kind in ((0x1, "dst"), (0x2, "gateway")):
+            if not addrs & bit:
+                continue
+            if pos >= len(msg):
+                break
+            if kind == "dst":
+                ip = _sockaddr_ipv4(msg, pos)
+            else:
+                mac = _sockaddr_mac(msg, pos)
+            pos += (msg[pos] + 3) & ~3
+        mac = _normalize_mac(mac)
+        if ip and mac:
+            entries[ip] = mac
+    return entries
+
+
+def _arp_cache_linux(iface):
+    if not os.path.exists("/proc/net/arp"):
+        return None
+    entries = {}
+    try:
+        with open("/proc/net/arp", encoding="utf-8") as handle:
+            next(handle, None)
+            for line in handle:
+                fields = line.split()
+                if len(fields) < 6 or fields[5] != iface:
+                    continue
+                try:
+                    flags = int(fields[2], 16)
+                except ValueError:
+                    continue
+                mac = _normalize_mac(fields[3])
+                if flags & 0x2 and mac and mac != "00:00:00:00:00:00":
+                    entries[fields[0]] = mac
+    except OSError:
+        return None
+    return entries
+
+
 def _arp_cache(iface):
+    entries = _arp_cache_macos(iface)
+    if entries is None:
+        entries = _arp_cache_linux(iface)
+    if entries is not None:
+        return entries
     entries = {}
     out = _run(["arp", "-an"])
     for line in out.splitlines():
@@ -584,7 +693,7 @@ def _arp_cache(iface):
     return entries
 
 
-def scan_devices(timeout=0.8):
+def scan_devices(timeout=1.5):
     info = get_network_info()
     hosts = info.pop("_hosts")
     iface = info["interface"]
@@ -629,7 +738,7 @@ def scan_devices(timeout=0.8):
     idle = {}
     if cached:
         probes = [Ether(dst=mac) / ARP(pdst=ip) for ip, mac in cached.items()]
-        alive, _ = srp(probes, timeout=0.8, iface=iface, verbose=False, retry=0)
+        alive, _ = srp(probes, timeout=1.2, iface=iface, verbose=False, retry=0)
         for _, response in alive:
             source_mac = _normalize_mac(response.hwsrc) or response.hwsrc.lower()
             if source_mac == self_mac:
